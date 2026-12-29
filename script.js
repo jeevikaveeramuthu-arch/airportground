@@ -82,6 +82,56 @@
   };
   window.playerAircraft = playerAircraft;
 
+  // Separate controllable ground service vehicles
+  const VEHICLE_STARTS = {
+    "FUEL-1": { x: 260, y: APRON.y + APRON.h - 14, angle: 0 },
+    "BAG-1": { x: 360, y: APRON.y + APRON.h - 14, angle: 0 },
+  };
+  const serviceVehicles = [
+    {
+      id: "FUEL-1",
+      type: "fuel",
+      color: "#f59e0b",
+      x: VEHICLE_STARTS["FUEL-1"].x,
+      y: VEHICLE_STARTS["FUEL-1"].y,
+      angle: VEHICLE_STARTS["FUEL-1"].angle,
+      speed: 0,
+      maxSpeed: 105,
+      reverseSpeed: -48,
+      turnRate: 2.9,
+      reset() {
+        const s = VEHICLE_STARTS[this.id];
+        this.x = s.x;
+        this.y = s.y;
+        this.angle = s.angle;
+        this.speed = 0;
+      },
+    },
+    {
+      id: "BAG-1",
+      type: "baggage",
+      color: "#facc15",
+      x: VEHICLE_STARTS["BAG-1"].x,
+      y: VEHICLE_STARTS["BAG-1"].y,
+      angle: VEHICLE_STARTS["BAG-1"].angle,
+      speed: 0,
+      maxSpeed: 115,
+      reverseSpeed: -52,
+      turnRate: 3.1,
+      reset() {
+        const s = VEHICLE_STARTS[this.id];
+        this.x = s.x;
+        this.y = s.y;
+        this.angle = s.angle;
+        this.speed = 0;
+      },
+    },
+  ];
+  window.serviceVehicles = serviceVehicles;
+
+  // Tracks which player-controllable unit receives keyboard input
+  let activeUnitId = playerAircraft.id; // "YOU-01" | "FUEL-1" | "BAG-1"
+
   const keys = Object.create(null);
   window.addEventListener("keydown", (e) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
@@ -187,7 +237,9 @@
     spawnTimer = 1.2;
     GATES.forEach((g) => (g.occupiedBy = null));
     playerAircraft.reset();
-    setToast("Use Arrow keys or WASD to drive YOU-01 on the taxiway. Click arrivals to assign Gates.");
+    serviceVehicles.forEach((v) => v.reset());
+    activeUnitId = playerAircraft.id;
+    setToast("Click YOU-01, FUEL-1, or BAG-1 to select & drive with Arrow keys / WASD.");
     updateHUD();
     spawnArrival();
   }
@@ -200,10 +252,11 @@
   }
 
   function updatePlayerAircraft(dt) {
-    const forward = keys["arrowup"] || keys["w"];
-    const backward = keys["arrowdown"] || keys["s"];
-    const left = keys["arrowleft"] || keys["a"];
-    const right = keys["arrowright"] || keys["d"];
+    const controlled = activeUnitId === playerAircraft.id;
+    const forward = controlled && (keys["arrowup"] || keys["w"]);
+    const backward = controlled && (keys["arrowdown"] || keys["s"]);
+    const left = controlled && (keys["arrowleft"] || keys["a"]);
+    const right = controlled && (keys["arrowright"] || keys["d"]);
 
     if (forward || backward || left || right) {
       playerAircraft.target = null;
@@ -269,10 +322,42 @@
     }
   }
 
+  function updateServiceVehicles(dt) {
+    serviceVehicles.forEach((v) => {
+      const controlled = activeUnitId === v.id;
+      const forward = controlled && (keys["arrowup"] || keys["w"]);
+      const backward = controlled && (keys["arrowdown"] || keys["s"]);
+      const left = controlled && (keys["arrowleft"] || keys["a"]);
+      const right = controlled && (keys["arrowright"] || keys["d"]);
+
+      if (forward) {
+        v.speed = Math.min(v.maxSpeed, v.speed + 190 * dt);
+      } else if (backward) {
+        v.speed = Math.max(v.reverseSpeed, v.speed - 160 * dt);
+      } else {
+        v.speed *= Math.max(0, 1 - 5.2 * dt);
+        if (Math.abs(v.speed) < 2) v.speed = 0;
+      }
+
+      const speedFactor = Math.min(1, Math.abs(v.speed) / 35);
+      const steerDir = v.speed >= 0 ? 1 : -1;
+      if (left) v.angle -= v.turnRate * speedFactor * steerDir * dt;
+      if (right) v.angle += v.turnRate * speedFactor * steerDir * dt;
+
+      v.x += Math.cos(v.angle) * v.speed * dt;
+      v.y += Math.sin(v.angle) * v.speed * dt;
+
+      // Clamp to playable airfield area
+      v.x = Math.max(40, Math.min(W - 40, v.x));
+      v.y = Math.max(40, Math.min(H - 40, v.y));
+    });
+  }
+
   function update(dt) {
     if (paused) return;
     simTime += dt;
     updatePlayerAircraft(dt);
+    updateServiceVehicles(dt);
 
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
@@ -871,6 +956,73 @@
     ctx.restore();
   }
 
+  function drawControllableVehicle(v) {
+    const isSel = activeUnitId === v.id;
+    ctx.save();
+    ctx.translate(v.x, v.y);
+
+    if (isSel) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.rotate(v.angle);
+    if (v.type === "fuel") {
+      // Fuel truck: shadow, rear cylindrical tank, front cab
+      ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+      ctx.fillRect(-15, -6, 32, 15);
+      ctx.fillStyle = "#e2e8f0";
+      roundRect(-16, -7, 22, 14, 4);
+      ctx.fill();
+      ctx.fillStyle = v.color;
+      roundRect(-13, -5, 16, 10, 3);
+      ctx.fill();
+      ctx.fillStyle = "#f59e0b";
+      roundRect(6, -6, 10, 12, 3);
+      ctx.fill();
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(10, -4, 4, 8);
+    } else {
+      // Baggage vehicle: tug + hitched baggage cart
+      ctx.fillStyle = "rgba(15, 23, 42, 0.32)";
+      ctx.fillRect(-18, -5, 34, 13);
+      ctx.fillStyle = "#cbd5e1";
+      roundRect(-18, -6, 14, 12, 2);
+      ctx.fill();
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(-15, -4, 4, 4);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(-11, 0, 4, 4);
+      // Hitch bar
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(1, 0);
+      ctx.stroke();
+      // Tug cab
+      ctx.fillStyle = v.color;
+      roundRect(1, -5, 13, 10, 3);
+      ctx.fill();
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(8, -3.5, 4, 7);
+    }
+    ctx.restore();
+
+    // Label pill
+    ctx.fillStyle = isSel ? "#0284c7" : "rgba(15, 23, 42, 0.85)";
+    roundRect(v.x - 22, v.y - 28, 44, 14, 4);
+    ctx.fill();
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 9.5px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(v.id, v.x, v.y - 21);
+  }
+
   function render() {
     drawGrass();
     drawServiceRoads();
@@ -878,6 +1030,7 @@
     drawRunway();
     drawGates();
     drawTerminalAndTower();
+    serviceVehicles.forEach(drawControllableVehicle);
     planes.forEach(drawPlane);
     drawPlane(playerAircraft);
   }
@@ -895,6 +1048,21 @@
     const rect = canvas.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * W;
     const y = ((e.clientY - rect.top) / rect.height) * H;
+
+    // 0. Check click on player-controllable aircraft or service vehicles
+    if (Math.hypot(playerAircraft.x - x, playerAircraft.y - y) < 30) {
+      activeUnitId = playerAircraft.id;
+      selectedPlaneId = null;
+      setToast(`${playerAircraft.id} selected — drive with Arrow keys or WASD.`);
+      return;
+    }
+    const clickedVehicle = serviceVehicles.find((v) => Math.hypot(v.x - x, v.y - y) < 24);
+    if (clickedVehicle) {
+      activeUnitId = clickedVehicle.id;
+      selectedPlaneId = null;
+      setToast(`${clickedVehicle.id} selected — drive with Arrow keys or WASD.`);
+      return;
+    }
 
     // 1. Did player click a plane?
     const clickedPlane = planes.find((p) => Math.hypot(p.x - x, p.y - y) < 30);
