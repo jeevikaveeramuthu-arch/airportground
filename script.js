@@ -208,17 +208,20 @@
     if (forward || backward || left || right) {
       playerAircraft.target = null;
       if (forward) {
-        playerAircraft.speed = Math.min(playerAircraft.maxSpeed, playerAircraft.speed + 180 * dt);
+        playerAircraft.speed = Math.min(playerAircraft.maxSpeed, playerAircraft.speed + 165 * dt);
       } else if (backward) {
-        playerAircraft.speed = Math.max(playerAircraft.reverseSpeed, playerAircraft.speed - 160 * dt);
+        playerAircraft.speed = Math.max(playerAircraft.reverseSpeed, playerAircraft.speed - 140 * dt);
       } else {
-        // Gentle rolling friction
-        playerAircraft.speed *= Math.max(0, 1 - 4.5 * dt);
+        // Gentle rolling friction when coasting
+        playerAircraft.speed *= Math.max(0, 1 - 3.8 * dt);
         if (Math.abs(playerAircraft.speed) < 2) playerAircraft.speed = 0;
       }
 
-      if (left) playerAircraft.angle -= playerAircraft.turnRate * dt;
-      if (right) playerAircraft.angle += playerAircraft.turnRate * dt;
+      // Realistic nose-wheel steering: turn only while moving, scaled by speed
+      const speedFactor = Math.min(1, Math.abs(playerAircraft.speed) / 45);
+      const steerDir = playerAircraft.speed >= 0 ? 1 : -1;
+      if (left) playerAircraft.angle -= playerAircraft.turnRate * speedFactor * steerDir * dt;
+      if (right) playerAircraft.angle += playerAircraft.turnRate * speedFactor * steerDir * dt;
 
       playerAircraft.x += Math.cos(playerAircraft.angle) * playerAircraft.speed * dt;
       playerAircraft.y += Math.sin(playerAircraft.angle) * playerAircraft.speed * dt;
@@ -233,21 +236,37 @@
         playerAircraft.speed = 0;
       } else {
         const targetAngle = Math.atan2(dy, dx);
-        playerAircraft.angle += angleDiff(playerAircraft.angle, targetAngle) * Math.min(1, dt * 7);
+        playerAircraft.angle += angleDiff(playerAircraft.angle, targetAngle) * Math.min(1, dt * 6);
         playerAircraft.speed = Math.min(playerAircraft.maxSpeed, dist * 1.4 + 25);
         playerAircraft.x += (dx / dist) * playerAircraft.speed * dt;
         playerAircraft.y += (dy / dist) * playerAircraft.speed * dt;
       }
     } else {
-      playerAircraft.speed *= Math.max(0, 1 - 4.5 * dt);
+      playerAircraft.speed *= Math.max(0, 1 - 3.8 * dt);
       if (Math.abs(playerAircraft.speed) < 2) playerAircraft.speed = 0;
       playerAircraft.x += Math.cos(playerAircraft.angle) * playerAircraft.speed * dt;
       playerAircraft.y += Math.sin(playerAircraft.angle) * playerAircraft.speed * dt;
     }
 
-    // Keep within canvas bounds
-    playerAircraft.x = Math.max(36, Math.min(W - 36, playerAircraft.x));
-    playerAircraft.y = Math.max(36, Math.min(H - 36, playerAircraft.y));
+    // Prevent leaving the playable airfield area (inside the perimeter fence)
+    const minX = 52;
+    const maxX = W - 52;
+    const minY = 52;
+    const maxY = H - 52;
+    if (playerAircraft.x < minX) {
+      playerAircraft.x = minX;
+      playerAircraft.speed = 0;
+    } else if (playerAircraft.x > maxX) {
+      playerAircraft.x = maxX;
+      playerAircraft.speed = 0;
+    }
+    if (playerAircraft.y < minY) {
+      playerAircraft.y = minY;
+      playerAircraft.speed = 0;
+    } else if (playerAircraft.y > maxY) {
+      playerAircraft.y = maxY;
+      playerAircraft.speed = 0;
+    }
   }
 
   function update(dt) {
