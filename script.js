@@ -140,9 +140,34 @@
   ];
   window.serviceVehicles = serviceVehicles;
 
-  // Highlighted destinations
+  // Highlighted destinations (updated per level)
   const AIRCRAFT_DEST = { id: "G2", x: GATES[1].x, y: GATES[1].y, r: 42 };
   const SERVICE_DEST = { x: 1004, y: 494, w: 124, h: 46, cx: 1066, cy: 517 };
+
+  const LEVEL_CONFIGS = {
+    1: {
+      title: "LEVEL 1 — GROUND OPS",
+      timeLimit: 90,
+      gateIndex: 1, // G2
+      requireBothVehicles: false,
+      step1: "Park <strong>YOU-01</strong> at Gate <strong>G2</strong>",
+      step2: "Guide <strong>FUEL-1</strong> (or <strong>BAG-1</strong>) to <strong>Service Area</strong>",
+      extraBarriers: [],
+    },
+    2: {
+      title: "LEVEL 2 — RUSH HOUR",
+      timeLimit: 75,
+      gateIndex: 3, // G4
+      requireBothVehicles: true,
+      step1: "Park <strong>YOU-01</strong> at Gate <strong>G4</strong>",
+      step2: "Guide <strong>BOTH FUEL-1 &amp; BAG-1</strong> to <strong>Service Area</strong>",
+      extraBarriers: [
+        { kind: "barrier", x: 460, y: 348, w: 58, h: 12 },
+        { kind: "barrier", x: 640, y: 382, w: 16, h: 52 },
+        { kind: "barrier", x: 820, y: 492, w: 48, h: 12 },
+      ],
+    },
+  };
 
   // Tracks which player-controllable unit receives keyboard input
   let activeUnitId = playerAircraft.id; // "YOU-01" | "FUEL-1" | "BAG-1"
@@ -185,15 +210,15 @@
     const doneCount = (objAircraftDone ? 1 : 0) + (objServiceDone ? 1 : 0);
     endOverlay.classList.remove("hidden");
     endCard.classList.toggle("lose", state === "lose");
-    endTitle.textContent = state === "win" ? "LEVEL 1 COMPLETE!" : "TIME'S UP — TRY AGAIN";
+    endTitle.textContent = state === "win" ? `LEVEL ${currentLevel} COMPLETE!` : "TIME'S UP — TRY AGAIN";
     endSubtitle.textContent =
       state === "win"
-        ? "Both Level 1 objectives completed before the timer expired."
+        ? `Both Level ${currentLevel} objectives completed before the timer expired.`
         : "Complete both objectives before the countdown reaches 00:00.";
     endScore.textContent = String(score);
     endTime.textContent = formatTime(timeLeft);
     endObj.textContent = `${doneCount}/2`;
-    btnEndAction.textContent = state === "win" ? "Continue" : "Restart";
+    btnEndAction.textContent = state === "win" && currentLevel === 1 ? "Next Level" : "Restart";
   }
 
   function updateHUD() {
@@ -239,10 +264,16 @@
       updateHUD();
     }
 
-    if ((objFuelDone || objBagDone) && !objServiceDone) {
+    const cfg = LEVEL_CONFIGS[currentLevel] || LEVEL_CONFIGS[1];
+    const bothDone = cfg.requireBothVehicles ? objFuelDone && objBagDone : objFuelDone || objBagDone;
+    if (bothDone && !objServiceDone) {
       objServiceDone = true;
       score += 100;
-      setToast("Objective 2 complete! Service vehicle reached the Service Area (+100 bonus).");
+      setToast(
+        cfg.requireBothVehicles
+          ? "Objective 2 complete! Both service vehicles reached the Service Area (+100 bonus)."
+          : "Objective 2 complete! Service vehicle reached the Service Area (+100 bonus)."
+      );
       updateHUD();
     }
 
@@ -327,13 +358,12 @@
     return planes.find((p) => p.id === selectedPlaneId) || null;
   }
 
-  function resetSim() {
+  function resetSim(level = currentLevel) {
     planes = [];
     selectedPlaneId = null;
     servedCount = 0;
     score = 0;
-    currentLevel = 1;
-    timeLeft = LEVEL_TIME_LIMIT;
+    applyLevelConfig(level);
     gameState = "playing";
     paused = false;
     btnPlay.textContent = "Pause";
@@ -363,7 +393,7 @@
   }
 
   // Static airport obstacles (terminal, tower, barriers, parked staging vehicles)
-  const OBSTACLES = [
+  const BASE_OBSTACLES = [
     { kind: "terminal", x: TERMINAL.x, y: TERMINAL.y, w: TERMINAL.w, h: TERMINAL.h },
     { kind: "tower", x: TOWER.x - TOWER.r, y: TOWER.y - TOWER.r, w: TOWER.r * 2, h: TOWER.r * 2 },
     // Orange/white safety barriers on apron corners
@@ -375,6 +405,22 @@
     { kind: "parked", x: 152, y: 594, w: 24, h: 12 },
     { kind: "parked", x: 198, y: 570, w: 24, h: 12 },
   ];
+  let OBSTACLES = [...BASE_OBSTACLES];
+
+  function applyLevelConfig(level) {
+    currentLevel = LEVEL_CONFIGS[level] ? level : 1;
+    const cfg = LEVEL_CONFIGS[currentLevel];
+    const targetGate = GATES[cfg.gateIndex];
+    AIRCRAFT_DEST.id = targetGate.id;
+    AIRCRAFT_DEST.x = targetGate.x;
+    AIRCRAFT_DEST.y = targetGate.y;
+    OBSTACLES = [...BASE_OBSTACLES, ...cfg.extraBarriers];
+    timeLeft = cfg.timeLimit;
+    const titleEl = document.querySelector(".briefing-title");
+    if (titleEl) titleEl.textContent = cfg.title;
+    if (step1El) step1El.innerHTML = cfg.step1;
+    if (step2El) step2El.innerHTML = cfg.step2;
+  }
 
   let collisionFlash = 0; // seconds remaining for red warning tint
   let collisionCooldown = 0; // prevents spamming score penalty every frame
@@ -1423,12 +1469,18 @@
   });
 
   btnSpawn.addEventListener("click", spawnArrival);
-  btnReset.addEventListener("click", resetSim);
+  btnReset.addEventListener("click", () => resetSim(1));
   if (btnEndAction) {
-    btnEndAction.addEventListener("click", resetSim);
+    btnEndAction.addEventListener("click", () => {
+      if (gameState === "win" && currentLevel === 1) {
+        resetSim(2);
+      } else {
+        resetSim(currentLevel);
+      }
+    });
   }
 
   // Boot
-  resetSim();
+  resetSim(1);
   requestAnimationFrame(loop);
 })();
