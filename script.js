@@ -129,6 +129,10 @@
   ];
   window.serviceVehicles = serviceVehicles;
 
+  // Highlighted destinations
+  const AIRCRAFT_DEST = { id: "G2", x: GATES[1].x, y: GATES[1].y, r: 42 };
+  const SERVICE_DEST = { x: 1004, y: 494, w: 124, h: 46, cx: 1066, cy: 517 };
+
   // Tracks which player-controllable unit receives keyboard input
   let activeUnitId = playerAircraft.id; // "YOU-01" | "FUEL-1" | "BAG-1"
 
@@ -1023,12 +1027,86 @@
     ctx.fillText(v.id, v.x, v.y - 21);
   }
 
+  function drawDestinationMarkers() {
+    const pulse = 0.55 + 0.45 * Math.sin(simTime * 5);
+
+    // 1. Aircraft destination marker at parking stand G2
+    const acArrived = Math.hypot(playerAircraft.x - AIRCRAFT_DEST.x, playerAircraft.y - AIRCRAFT_DEST.y) < 34;
+    ctx.save();
+    ctx.strokeStyle = acArrived
+      ? "#4ade80"
+      : `rgba(56, 189, 248, ${pulse})`;
+    ctx.lineWidth = acArrived ? 4 : 3;
+    ctx.setLineDash(acArrived ? [] : [8, 6]);
+    ctx.beginPath();
+    ctx.arc(AIRCRAFT_DEST.x, AIRCRAFT_DEST.y, AIRCRAFT_DEST.r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Target badge above G2
+    ctx.fillStyle = acArrived ? "#16a34a" : "#0284c7";
+    roundRect(AIRCRAFT_DEST.x - 54, AIRCRAFT_DEST.y - 84, 108, 18, 6);
+    ctx.fill();
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 10.5px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      acArrived ? "YOU-01 PARKED ✓" : "PARK YOU-01 HERE",
+      AIRCRAFT_DEST.x,
+      AIRCRAFT_DEST.y - 75
+    );
+    ctx.restore();
+
+    // 2. Separate Service Area destination marker for FUEL-1 & BAG-1
+    const fuelIn =
+      serviceVehicles[0].x >= SERVICE_DEST.x &&
+      serviceVehicles[0].x <= SERVICE_DEST.x + SERVICE_DEST.w &&
+      serviceVehicles[0].y >= SERVICE_DEST.y &&
+      serviceVehicles[0].y <= SERVICE_DEST.y + SERVICE_DEST.h;
+    const bagIn =
+      serviceVehicles[1].x >= SERVICE_DEST.x &&
+      serviceVehicles[1].x <= SERVICE_DEST.x + SERVICE_DEST.w &&
+      serviceVehicles[1].y >= SERVICE_DEST.y &&
+      serviceVehicles[1].y <= SERVICE_DEST.y + SERVICE_DEST.h;
+    const allIn = fuelIn && bagIn;
+
+    ctx.save();
+    ctx.fillStyle = allIn
+      ? "rgba(74, 222, 128, 0.25)"
+      : `rgba(250, 204, 21, ${0.14 + 0.1 * Math.sin(simTime * 5)})`;
+    roundRect(SERVICE_DEST.x, SERVICE_DEST.y, SERVICE_DEST.w, SERVICE_DEST.h, 8);
+    ctx.fill();
+    ctx.strokeStyle = allIn ? "#4ade80" : `rgba(250, 204, 21, ${pulse})`;
+    ctx.lineWidth = 3;
+    ctx.setLineDash(allIn ? [] : [8, 5]);
+    roundRect(SERVICE_DEST.x, SERVICE_DEST.y, SERVICE_DEST.w, SERVICE_DEST.h, 8);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Service zone label pill
+    ctx.fillStyle = allIn ? "#16a34a" : "#ca8a04";
+    roundRect(SERVICE_DEST.cx - 58, SERVICE_DEST.y - 24, 116, 18, 6);
+    ctx.fill();
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 10.5px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(
+      allIn ? "SERVICE READY ✓" : "SERVICE AREA (F/B)",
+      SERVICE_DEST.cx,
+      SERVICE_DEST.y - 15
+    );
+    ctx.restore();
+  }
+
   function render() {
     drawGrass();
     drawServiceRoads();
     drawApronAndTaxiways();
     drawRunway();
     drawGates();
+    drawDestinationMarkers();
     drawTerminalAndTower();
     serviceVehicles.forEach(drawControllableVehicle);
     planes.forEach(drawPlane);
@@ -1053,14 +1131,14 @@
     if (Math.hypot(playerAircraft.x - x, playerAircraft.y - y) < 30) {
       activeUnitId = playerAircraft.id;
       selectedPlaneId = null;
-      setToast(`${playerAircraft.id} selected — drive with Arrow keys or WASD.`);
+      setToast("YOU-01 selected — drive to highlighted Parking Stand G2 using Arrow keys / WASD.");
       return;
     }
     const clickedVehicle = serviceVehicles.find((v) => Math.hypot(v.x - x, v.y - y) < 24);
     if (clickedVehicle) {
       activeUnitId = clickedVehicle.id;
       selectedPlaneId = null;
-      setToast(`${clickedVehicle.id} selected — drive with Arrow keys or WASD.`);
+      setToast(`${clickedVehicle.id} selected — drive to the yellow SERVICE AREA using Arrow keys / WASD.`);
       return;
     }
 
