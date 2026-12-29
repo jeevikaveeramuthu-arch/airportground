@@ -205,6 +205,8 @@
   let objFuelDone = false;
   let objBagDone = false;
   let objServiceDone = false;
+  let collisionsCount = 0;
+  let routeViolationsCount = 0;
   let lastTimerSec = -1;
 
   function formatTime(sec) {
@@ -217,18 +219,25 @@
   function showEndScreen(state) {
     gameState = state;
     paused = true;
+    if (state === "win") {
+      const timeBonus = Math.floor(timeLeft) * 2;
+      const safeBonus = collisionsCount === 0 && routeViolationsCount === 0 ? 50 : 0;
+      score += timeBonus + safeBonus;
+    }
     const doneCount = (objAircraftDone ? 1 : 0) + (objServiceDone ? 1 : 0);
     endOverlay.classList.remove("hidden");
     endCard.classList.toggle("lose", state === "lose");
     endTitle.textContent = state === "win" ? `LEVEL ${currentLevel} COMPLETE!` : "TIME'S UP — TRY AGAIN";
     endSubtitle.textContent =
-      state === "win"
-        ? `Both Level ${currentLevel} objectives completed before the timer expired.`
-        : "Complete both objectives before the countdown reaches 00:00.";
+      `Collisions: ${collisionsCount}  •  Route violations: ${routeViolationsCount}  •  ` +
+      (state === "win"
+        ? `Time bonus: +${Math.floor(timeLeft) * 2}`
+        : "Complete all objectives before 00:00.");
     endScore.textContent = String(score);
     endTime.textContent = formatTime(timeLeft);
     endObj.textContent = `${doneCount}/2`;
     btnEndAction.textContent = state === "win" && currentLevel === 1 ? "Next Level" : "Restart";
+    updateHUD();
   }
 
   function updateHUD() {
@@ -384,6 +393,8 @@
     objFuelDone = false;
     objBagDone = false;
     objServiceDone = false;
+    collisionsCount = 0;
+    routeViolationsCount = 0;
     nextFlightNum = 104;
     spawnTimer = 1.2;
     GATES.forEach((g) => (g.occupiedBy = null));
@@ -493,6 +504,7 @@
     if (collisionCooldown > 0) return;
     collisionCooldown = 0.8;
     collisionFlash = 0.35;
+    collisionsCount += 1;
     score = Math.max(0, score - 10);
     setToast(`⚠ Collision! ${unitId} hit ${reason} (-10 score).`);
     updateHUD();
@@ -651,7 +663,10 @@
         v.speed = 0;
         if (collisionCooldown <= 0) {
           collisionCooldown = 0.7;
-          setToast(`${v.id}: Stay on the designated vehicle routes!`);
+          routeViolationsCount += 1;
+          score = Math.max(0, score - 5);
+          setToast(`${v.id}: Route violation! Stay on designated routes (-5 score).`);
+          updateHUD();
         }
       }
 
