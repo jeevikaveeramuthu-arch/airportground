@@ -277,7 +277,7 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Subtle concrete expansion grid
+    // Concrete expansion grid
     ctx.strokeStyle = "rgba(255,255,255,0.06)";
     ctx.lineWidth = 1;
     for (let x = APRON.x + 40; x < APRON.x + APRON.w; x += 40) {
@@ -286,6 +286,26 @@
       ctx.lineTo(x, APRON.y + APRON.h);
       ctx.stroke();
     }
+
+    // Apron service road along the terminal edge
+    ctx.fillStyle = "#3f4a5a";
+    ctx.fillRect(APRON.x, APRON.y + APRON.h - 26, APRON.w, 24);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 10]);
+    ctx.beginPath();
+    ctx.moveTo(APRON.x + 8, APRON.y + APRON.h - 14);
+    ctx.lineTo(APRON.x + APRON.w - 8, APRON.y + APRON.h - 14);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Red/white apron edge safety line
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(APRON.x + 8, APRON.y + APRON.h - 28);
+    ctx.lineTo(APRON.x + APRON.w - 8, APRON.y + APRON.h - 28);
+    ctx.stroke();
 
     // Parallel taxiway asphalt
     ctx.fillStyle = "#334155";
@@ -460,6 +480,14 @@
         ? "rgba(241, 245, 249, 0.35)"
         : "rgba(248, 113, 113, 0.65)";
       ctx.lineWidth = highlight ? 3 : 1.5;
+      ctx.stroke();
+
+      // Nose-wheel stop bar (yellow T-mark)
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(g.x - 16, g.y + 18);
+      ctx.lineTo(g.x + 16, g.y + 18);
       ctx.stroke();
 
       // Jetbridge connecting terminal to gate
@@ -669,8 +697,70 @@
     ctx.closePath();
   }
 
+  function drawServiceRoads() {
+    const roadColor = "#2e3746";
+    const edgeColor = "rgba(226, 232, 240, 0.32)";
+
+    // West & East vertical service roads connecting terminal area to perimeter
+    ctx.fillStyle = roadColor;
+    ctx.fillRect(108, 343, 28, 315);
+    ctx.fillRect(1144, 343, 28, 315);
+
+    // South perimeter service road behind terminal
+    ctx.fillRect(108, 636, 1064, 28);
+
+    // Connectors from apron service lane to perimeter roads
+    ctx.fillRect(136, 517, 64, 24);
+    ctx.fillRect(1080, 517, 64, 24);
+
+    // Service vehicle staging pad (bottom-left)
+    ctx.fillStyle = "#475569";
+    roundRect(148, 560, 108, 64, 8);
+    ctx.fill();
+    ctx.strokeStyle = edgeColor;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Dashed white centerlines on service roads
+    ctx.strokeStyle = "rgba(241, 245, 249, 0.45)";
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 8]);
+    ctx.beginPath();
+    ctx.moveTo(122, 348);
+    ctx.lineTo(122, 650);
+    ctx.moveTo(1158, 348);
+    ctx.lineTo(1158, 650);
+    ctx.moveTo(122, 650);
+    ctx.lineTo(1158, 650);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Parked service vehicles on staging pad
+    drawServiceTruck(164, 576, "#f59e0b"); // fuel truck
+    drawServiceTruck(164, 600, "#38bdf8"); // catering van
+    drawServiceTruck(210, 576, "#facc15"); // baggage tug
+
+    // Moving service tug along apron service lane
+    const tugX = APRON.x + 80 + ((simTime * 38) % (APRON.w - 160));
+    drawServiceTruck(tugX, APRON.y + APRON.h - 14, "#facc15");
+  }
+
+  function drawServiceTruck(x, y, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+    ctx.fillRect(-10, -4, 22, 11);
+    ctx.fillStyle = color;
+    roundRect(-11, -5, 22, 10, 3);
+    ctx.fill();
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(4, -3.5, 4, 7);
+    ctx.restore();
+  }
+
   function render() {
     drawGrass();
+    drawServiceRoads();
     drawApronAndTaxiways();
     drawRunway();
     drawGates();
