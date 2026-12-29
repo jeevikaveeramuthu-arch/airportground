@@ -613,9 +613,37 @@
       v.x += Math.cos(v.angle) * v.speed * dt;
       v.y += Math.sin(v.angle) * v.speed * dt;
 
-      // Clamp to playable airfield area
+  // Valid paved route rectangles for service vehicles (prevents leaving valid routes)
+  const VEHICLE_ROUTES = [
+    { x: APRON.x, y: APRON.y, w: APRON.w, h: APRON.h }, // apron & apron service lane
+    { x: 108, y: 343, w: 28, h: 315 }, // west perimeter service road
+    { x: 1144, y: 343, w: 28, h: 315 }, // east perimeter service road
+    { x: 108, y: 636, w: 1064, h: 28 }, // south perimeter service road
+    { x: 136, y: 517, w: 64, h: 24 }, // west connector
+    { x: 1080, y: 517, w: 64, h: 24 }, // east connector
+    { x: 148, y: 560, w: 108, h: 64 }, // staging pad
+  ];
+
+  function isOnValidVehicleRoute(x, y) {
+    return VEHICLE_ROUTES.some(
+      (r) => x >= r.x + 6 && x <= r.x + r.w - 6 && y >= r.y + 6 && y <= r.y + r.h - 6
+    );
+  }
+
+  // Clamp to playable airfield area
       v.x = Math.max(40, Math.min(W - 40, v.x));
       v.y = Math.max(40, Math.min(H - 40, v.y));
+
+      // Prevent service vehicles from moving outside valid paved routes
+      if (!isOnValidVehicleRoute(v.x, v.y)) {
+        v.x = prevX;
+        v.y = prevY;
+        v.speed = 0;
+        if (collisionCooldown <= 0) {
+          collisionCooldown = 0.7;
+          setToast(`${v.id}: Stay on the designated vehicle routes!`);
+        }
+      }
 
       // Check collisions with obstacles, other vehicle, player aircraft & dynamic patrol vehicles
       const obsHit = hitsAnyObstacle(v.x, v.y, 14);
@@ -868,6 +896,13 @@
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("T", 153, PARALLEL_TW.cy);
+
+    // Subtle route lane captions
+    ctx.fillStyle = "rgba(241, 245, 249, 0.55)";
+    ctx.font = "bold 9.5px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("TAXIWAY LANE", 640, PARALLEL_TW.y + 12);
+    ctx.fillText("DESIGNATED VEHICLE ROUTE", 640, APRON.y + APRON.h - 36);
   }
 
   function drawRunway() {
