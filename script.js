@@ -166,7 +166,7 @@
     },
     2: {
       title: "LEVEL 2 — RUSH HOUR",
-      timeLimit: 75,
+      timeLimit: 60,
       gateIndex: 3, // G4
       requireBothVehicles: true,
       step1: "Park <strong>YOU-01</strong> at Gate <strong>G4</strong>",
@@ -467,6 +467,18 @@
       angle: Math.PI,
       warn: false,
     },
+    {
+      id: "PATROL-3",
+      color: "#f97316",
+      axis: "y",
+      x: 780,
+      y: 380,
+      minY: 358,
+      maxY: 516,
+      vy: 66,
+      angle: Math.PI / 2,
+      warn: false,
+    },
   ];
 
   function updateDynamicObstacles(dt) {
@@ -475,16 +487,29 @@
         ? playerAircraft
         : serviceVehicles.find((v) => v.id === activeUnitId) || playerAircraft;
 
-    dynamicObstacles.forEach((d) => {
-      d.x += d.vx * dt;
-      if (d.x <= d.minX) {
-        d.x = d.minX;
-        d.vx = Math.abs(d.vx);
-      } else if (d.x >= d.maxX) {
-        d.x = d.maxX;
-        d.vx = -Math.abs(d.vx);
+    const activePatrols = currentLevel === 2 ? dynamicObstacles : dynamicObstacles.slice(0, 2);
+    activePatrols.forEach((d) => {
+      if (d.axis === "y") {
+        d.y += d.vy * dt;
+        if (d.y <= d.minY) {
+          d.y = d.minY;
+          d.vy = Math.abs(d.vy);
+        } else if (d.y >= d.maxY) {
+          d.y = d.maxY;
+          d.vy = -Math.abs(d.vy);
+        }
+        d.angle = d.vy >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      } else {
+        d.x += d.vx * dt;
+        if (d.x <= d.minX) {
+          d.x = d.minX;
+          d.vx = Math.abs(d.vx);
+        } else if (d.x >= d.maxX) {
+          d.x = d.maxX;
+          d.vx = -Math.abs(d.vx);
+        }
+        d.angle = d.vx >= 0 ? 0 : Math.PI;
       }
-      d.angle = d.vx >= 0 ? 0 : Math.PI;
       d.warn = Math.hypot(activeUnit.x - d.x, activeUnit.y - d.y) < 95;
     });
   }
@@ -1478,7 +1503,8 @@
   }
 
   function drawDynamicObstacles() {
-    dynamicObstacles.forEach((d) => {
+    const activePatrols = currentLevel === 2 ? dynamicObstacles : dynamicObstacles.slice(0, 2);
+    activePatrols.forEach((d) => {
       ctx.save();
       ctx.translate(d.x, d.y);
 
