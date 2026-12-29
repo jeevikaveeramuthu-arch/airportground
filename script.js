@@ -16,6 +16,8 @@
   const endTime = document.getElementById("end-time");
   const endObj = document.getElementById("end-obj");
   const btnEndAction = document.getElementById("btn-end-action");
+  const startOverlay = document.getElementById("start-overlay");
+  const btnStartGame = document.getElementById("btn-start-game");
   const btnPlay = document.getElementById("btn-play");
   const btnSpeed = document.getElementById("btn-speed");
   const btnSpawn = document.getElementById("btn-spawn");
@@ -1660,7 +1662,18 @@
   });
 
   btnSpawn.addEventListener("click", spawnArrival);
-  btnReset.addEventListener("click", () => resetSim(1));
+  btnReset.addEventListener("click", () => {
+    if (startOverlay) startOverlay.classList.add("hidden");
+    resetSim(1);
+  });
+  if (btnStartGame) {
+    btnStartGame.addEventListener("click", () => {
+      if (startOverlay) startOverlay.classList.add("hidden");
+      paused = false;
+      btnPlay.textContent = "Pause";
+      setToast("Click YOU-01, FUEL-1, or BAG-1 to select & drive with Arrow keys / WASD.");
+    });
+  }
   if (btnEndAction) {
     btnEndAction.addEventListener("click", () => {
       if (gameState === "win" && currentLevel === 1) {
@@ -1671,7 +1684,9 @@
     });
   }
 
-  // Boot
+  // Boot paused behind the start screen
   resetSim(1);
+  paused = true;
+  btnPlay.textContent = "Resume";
   requestAnimationFrame(loop);
 })();
