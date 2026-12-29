@@ -6,6 +6,8 @@
   const statTimer = document.getElementById("stat-timer");
   const statObjectives = document.getElementById("stat-objectives");
   const statScore = document.getElementById("stat-score");
+  const step1El = document.getElementById("step-1");
+  const step2El = document.getElementById("step-2");
   const btnPlay = document.getElementById("btn-play");
   const btnSpeed = document.getElementById("btn-speed");
   const btnSpawn = document.getElementById("btn-spawn");
@@ -172,6 +174,8 @@
     if (statTimer) statTimer.textContent = formatTime(simTime);
     if (statObjectives) statObjectives.textContent = `${doneCount}/2`;
     if (statScore) statScore.textContent = String(score);
+    if (step1El) step1El.classList.toggle("done", objAircraftDone);
+    if (step2El) step2El.classList.toggle("done", objServiceDone);
   }
 
   function checkObjectives() {
@@ -207,10 +211,10 @@
       updateHUD();
     }
 
-    if (objFuelDone && objBagDone && !objServiceDone) {
+    if ((objFuelDone || objBagDone) && !objServiceDone) {
       objServiceDone = true;
       score += 100;
-      setToast("Objective complete! Both service vehicles reached the Service Area (+100 bonus).");
+      setToast("Objective 2 complete! Service vehicle reached the Service Area (+100 bonus).");
       updateHUD();
     }
   }
