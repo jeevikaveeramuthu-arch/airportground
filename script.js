@@ -218,9 +218,70 @@
     return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
   }
 
+  // Lightweight Web Audio API sound effects (no external files)
+  let audioCtx = null;
+  function playSound(kind) {
+    try {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        audioCtx = new AC();
+      }
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      const now = audioCtx.currentTime;
+      if (kind === "select") {
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(520, now);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.start(now);
+        osc.stop(now + 0.08);
+      } else if (kind === "collision") {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(55, now + 0.16);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.start(now);
+        osc.stop(now + 0.18);
+      } else if (kind === "task") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(587.33, now);
+        osc.frequency.setValueAtTime(880, now + 0.09);
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+        osc.start(now);
+        osc.stop(now + 0.25);
+      } else if (kind === "win") {
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.1);
+        osc.frequency.setValueAtTime(783.99, now + 0.2);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.start(now);
+        osc.stop(now + 0.45);
+      } else if (kind === "lose") {
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(220, now);
+        osc.frequency.exponentialRampToValueAtTime(110, now + 0.35);
+        gain.gain.setValueAtTime(0.07, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+        osc.start(now);
+        osc.stop(now + 0.38);
+      }
+    } catch (_) {
+      // Ignore audio errors if blocked by browser autoplay policy
+    }
+  }
+
   function showEndScreen(state) {
     gameState = state;
     paused = true;
+    playSound(state === "win" ? "win" : "lose");
     if (state === "win") {
       const timeBonus = Math.floor(timeLeft) * 2;
       const safeBonus = collisionsCount === 0 && routeViolationsCount === 0 ? 50 : 0;
@@ -257,6 +318,7 @@
     if (acIn && !objAircraftDone) {
       objAircraftDone = true;
       score += 100;
+      playSound("task");
       setToast("Objective complete! YOU-01 parked at Gate G2 (+100 score).");
       updateHUD();
     }
@@ -533,6 +595,7 @@
     collisionFlash = 0.35;
     collisionsCount += 1;
     score = Math.max(0, score - 10);
+    playSound("collision");
     setToast(`⚠ Collision! ${unitId} hit ${reason} (-10 score).`);
     updateHUD();
   }
