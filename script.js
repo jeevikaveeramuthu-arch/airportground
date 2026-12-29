@@ -110,12 +110,17 @@
       maxSpeed: 105,
       reverseSpeed: -48,
       turnRate: 2.9,
+      target: null,
+      moveTo(x, y) {
+        this.target = { x, y };
+      },
       reset() {
         const s = VEHICLE_STARTS[this.id];
         this.x = s.x;
         this.y = s.y;
         this.angle = s.angle;
         this.speed = 0;
+        this.target = null;
       },
     },
     {
@@ -129,12 +134,17 @@
       maxSpeed: 115,
       reverseSpeed: -52,
       turnRate: 3.1,
+      target: null,
+      moveTo(x, y) {
+        this.target = { x, y };
+      },
       reset() {
         const s = VEHICLE_STARTS[this.id];
         this.x = s.x;
         this.y = s.y;
         this.angle = s.angle;
         this.speed = 0;
+        this.target = null;
       },
     },
   ];
