@@ -154,6 +154,8 @@
 
   let currentLevel = 1;
   let objAircraftDone = false;
+  let objFuelDone = false;
+  let objBagDone = false;
   let objServiceDone = false;
   let lastTimerSec = -1;
 
@@ -192,10 +194,23 @@
       serviceVehicles[1].y >= SERVICE_DEST.y &&
       serviceVehicles[1].y <= SERVICE_DEST.y + SERVICE_DEST.h;
 
-    if (fuelIn && bagIn && !objServiceDone) {
+    if (fuelIn && !objFuelDone) {
+      objFuelDone = true;
+      score += 50;
+      setToast("FUEL-1 reached the Service Area! (+50 score)");
+      updateHUD();
+    }
+    if (bagIn && !objBagDone) {
+      objBagDone = true;
+      score += 50;
+      setToast("BAG-1 reached the Service Area! (+50 score)");
+      updateHUD();
+    }
+
+    if (objFuelDone && objBagDone && !objServiceDone) {
       objServiceDone = true;
       score += 100;
-      setToast("Objective complete! Both service vehicles reached the Service Area (+100 score).");
+      setToast("Objective complete! Both service vehicles reached the Service Area (+100 bonus).");
       updateHUD();
     }
   }
@@ -284,6 +299,8 @@
     simTime = 0;
     lastTimerSec = -1;
     objAircraftDone = false;
+    objFuelDone = false;
+    objBagDone = false;
     objServiceDone = false;
     nextFlightNum = 104;
     spawnTimer = 1.2;
@@ -1268,6 +1285,37 @@
       ctx.strokeStyle = `rgba(239, 68, 68, ${collisionFlash * 2.2})`;
       ctx.lineWidth = 12;
       ctx.strokeRect(6, 6, W - 12, H - 12);
+      ctx.restore();
+    }
+
+    // Completion banner when all objectives are done
+    if (objAircraftDone && objServiceDone) {
+      ctx.save();
+      ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+      roundRect(W / 2 - 210, H / 2 - 74, 420, 148, 16);
+      ctx.fill();
+      ctx.strokeStyle = "#4ade80";
+      ctx.lineWidth = 3;
+      roundRect(W / 2 - 210, H / 2 - 74, 420, 148, 16);
+      ctx.stroke();
+
+      ctx.fillStyle = "#4ade80";
+      ctx.font = "bold 24px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("MISSION COMPLETE!", W / 2, H / 2 - 30);
+
+      ctx.fillStyle = "#f1f5f9";
+      ctx.font = "600 15px Segoe UI, sans-serif";
+      ctx.fillText(
+        `Level ${currentLevel}  •  Score: ${score}  •  Time: ${formatTime(simTime)}`,
+        W / 2,
+        H / 2 + 8
+      );
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 13px Segoe UI, sans-serif";
+      ctx.fillText("Click Reset to play again", W / 2, H / 2 + 40);
       ctx.restore();
     }
   }
