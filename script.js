@@ -2,8 +2,9 @@
   const canvas = document.getElementById("airportCanvas");
   const ctx = canvas.getContext("2d");
 
-  const statServed = document.getElementById("stat-served");
-  const statActive = document.getElementById("stat-active");
+  const statLevel = document.getElementById("stat-level");
+  const statTimer = document.getElementById("stat-timer");
+  const statObjectives = document.getElementById("stat-objectives");
   const statScore = document.getElementById("stat-score");
   const btnPlay = document.getElementById("btn-play");
   const btnSpeed = document.getElementById("btn-speed");
@@ -151,10 +152,52 @@
     statusToast.textContent = msg;
   }
 
+  let currentLevel = 1;
+  let objAircraftDone = false;
+  let objServiceDone = false;
+  let lastTimerSec = -1;
+
+  function formatTime(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+  }
+
   function updateHUD() {
-    statServed.textContent = String(servedCount);
-    statActive.textContent = String(planes.length);
-    statScore.textContent = String(score);
+    const doneCount = (objAircraftDone ? 1 : 0) + (objServiceDone ? 1 : 0);
+    if (statLevel) statLevel.textContent = String(currentLevel);
+    if (statTimer) statTimer.textContent = formatTime(simTime);
+    if (statObjectives) statObjectives.textContent = `${doneCount}/2`;
+    if (statScore) statScore.textContent = String(score);
+  }
+
+  function checkObjectives() {
+    const acIn = Math.hypot(playerAircraft.x - AIRCRAFT_DEST.x, playerAircraft.y - AIRCRAFT_DEST.y) < 34;
+    if (acIn && !objAircraftDone) {
+      objAircraftDone = true;
+      score += 100;
+      setToast("Objective complete! YOU-01 parked at Gate G2 (+100 score).");
+      updateHUD();
+    }
+
+    const fuelIn =
+      serviceVehicles[0].x >= SERVICE_DEST.x &&
+      serviceVehicles[0].x <= SERVICE_DEST.x + SERVICE_DEST.w &&
+      serviceVehicles[0].y >= SERVICE_DEST.y &&
+      serviceVehicles[0].y <= SERVICE_DEST.y + SERVICE_DEST.h;
+    const bagIn =
+      serviceVehicles[1].x >= SERVICE_DEST.x &&
+      serviceVehicles[1].x <= SERVICE_DEST.x + SERVICE_DEST.w &&
+      serviceVehicles[1].y >= SERVICE_DEST.y &&
+      serviceVehicles[1].y <= SERVICE_DEST.y + SERVICE_DEST.h;
+
+    if (fuelIn && bagIn && !objServiceDone) {
+      objServiceDone = true;
+      score += 100;
+      setToast("Objective complete! Both service vehicles reached the Service Area (+100 score).");
+      updateHUD();
+    }
   }
 
   function makePlane() {
@@ -237,6 +280,11 @@
     selectedPlaneId = null;
     servedCount = 0;
     score = 0;
+    currentLevel = 1;
+    simTime = 0;
+    lastTimerSec = -1;
+    objAircraftDone = false;
+    objServiceDone = false;
     nextFlightNum = 104;
     spawnTimer = 1.2;
     GATES.forEach((g) => (g.occupiedBy = null));
@@ -437,6 +485,13 @@
     if (collisionCooldown > 0) collisionCooldown = Math.max(0, collisionCooldown - dt);
     updatePlayerAircraft(dt);
     updateServiceVehicles(dt);
+    checkObjectives();
+
+    const sec = Math.floor(simTime);
+    if (sec !== lastTimerSec) {
+      lastTimerSec = sec;
+      updateHUD();
+    }
 
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
