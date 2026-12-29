@@ -52,6 +52,47 @@
   let planes = [];
   let selectedPlaneId = null;
 
+  // Controllable player aircraft starting on Taxiway T
+  const PLAYER_START = { x: 260, y: PARALLEL_TW.cy, angle: 0 };
+  const playerAircraft = {
+    id: "YOU-01",
+    color: "#38bdf8",
+    x: PLAYER_START.x,
+    y: PLAYER_START.y,
+    angle: PLAYER_START.angle,
+    speed: 0,
+    maxSpeed: 130,
+    reverseSpeed: -55,
+    turnRate: 2.3, // radians/sec
+    scale: 1,
+    target: null,
+    setPosition(x, y, angle = this.angle) {
+      this.x = Math.max(40, Math.min(W - 40, x));
+      this.y = Math.max(40, Math.min(H - 40, y));
+      this.angle = angle;
+      this.target = null;
+      this.speed = 0;
+    },
+    moveTo(x, y) {
+      this.target = { x, y };
+    },
+    reset() {
+      this.setPosition(PLAYER_START.x, PLAYER_START.y, PLAYER_START.angle);
+    },
+  };
+  window.playerAircraft = playerAircraft;
+
+  const keys = Object.create(null);
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+    }
+    keys[e.key.toLowerCase()] = true;
+  });
+  window.addEventListener("keyup", (e) => {
+    keys[e.key.toLowerCase()] = false;
+  });
+
   function setToast(msg) {
     statusToast.textContent = msg;
   }
@@ -145,7 +186,8 @@
     nextFlightNum = 104;
     spawnTimer = 1.2;
     GATES.forEach((g) => (g.occupiedBy = null));
-    setToast("Airport cleared. Click an arriving plane to route it to a Gate.");
+    playerAircraft.reset();
+    setToast("Use Arrow keys or WASD to drive YOU-01 on the taxiway. Click arrivals to assign Gates.");
     updateHUD();
     spawnArrival();
   }
@@ -157,9 +199,61 @@
     return d;
   }
 
+  function updatePlayerAircraft(dt) {
+    const forward = keys["arrowup"] || keys["w"];
+    const backward = keys["arrowdown"] || keys["s"];
+    const left = keys["arrowleft"] || keys["a"];
+    const right = keys["arrowright"] || keys["d"];
+
+    if (forward || backward || left || right) {
+      playerAircraft.target = null;
+      if (forward) {
+        playerAircraft.speed = Math.min(playerAircraft.maxSpeed, playerAircraft.speed + 180 * dt);
+      } else if (backward) {
+        playerAircraft.speed = Math.max(playerAircraft.reverseSpeed, playerAircraft.speed - 160 * dt);
+      } else {
+        // Gentle rolling friction
+        playerAircraft.speed *= Math.max(0, 1 - 4.5 * dt);
+        if (Math.abs(playerAircraft.speed) < 2) playerAircraft.speed = 0;
+      }
+
+      if (left) playerAircraft.angle -= playerAircraft.turnRate * dt;
+      if (right) playerAircraft.angle += playerAircraft.turnRate * dt;
+
+      playerAircraft.x += Math.cos(playerAircraft.angle) * playerAircraft.speed * dt;
+      playerAircraft.y += Math.sin(playerAircraft.angle) * playerAircraft.speed * dt;
+    } else if (playerAircraft.target) {
+      const dx = playerAircraft.target.x - playerAircraft.x;
+      const dy = playerAircraft.target.y - playerAircraft.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 4) {
+        playerAircraft.x = playerAircraft.target.x;
+        playerAircraft.y = playerAircraft.target.y;
+        playerAircraft.target = null;
+        playerAircraft.speed = 0;
+      } else {
+        const targetAngle = Math.atan2(dy, dx);
+        playerAircraft.angle += angleDiff(playerAircraft.angle, targetAngle) * Math.min(1, dt * 7);
+        playerAircraft.speed = Math.min(playerAircraft.maxSpeed, dist * 1.4 + 25);
+        playerAircraft.x += (dx / dist) * playerAircraft.speed * dt;
+        playerAircraft.y += (dy / dist) * playerAircraft.speed * dt;
+      }
+    } else {
+      playerAircraft.speed *= Math.max(0, 1 - 4.5 * dt);
+      if (Math.abs(playerAircraft.speed) < 2) playerAircraft.speed = 0;
+      playerAircraft.x += Math.cos(playerAircraft.angle) * playerAircraft.speed * dt;
+      playerAircraft.y += Math.sin(playerAircraft.angle) * playerAircraft.speed * dt;
+    }
+
+    // Keep within canvas bounds
+    playerAircraft.x = Math.max(36, Math.min(W - 36, playerAircraft.x));
+    playerAircraft.y = Math.max(36, Math.min(H - 36, playerAircraft.y));
+  }
+
   function update(dt) {
     if (paused) return;
     simTime += dt;
+    updatePlayerAircraft(dt);
 
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
@@ -766,6 +860,7 @@
     drawGates();
     drawTerminalAndTower();
     planes.forEach(drawPlane);
+    drawPlane(playerAircraft);
   }
 
   function loop(now) {
