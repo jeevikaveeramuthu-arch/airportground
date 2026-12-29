@@ -1,0 +1,756 @@
+(() => {
+  const canvas = document.getElementById("airportCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const statServed = document.getElementById("stat-served");
+  const statActive = document.getElementById("stat-active");
+  const statScore = document.getElementById("stat-score");
+  const btnPlay = document.getElementById("btn-play");
+  const btnSpeed = document.getElementById("btn-speed");
+  const btnSpawn = document.getElementById("btn-spawn");
+  const btnReset = document.getElementById("btn-reset");
+  const statusToast = document.getElementById("status-toast");
+
+  const W = canvas.width;  // 1280
+  const H = canvas.height; // 720
+
+  // Airport geometry (logical 1280x720 coordinate space)
+  const RUNWAY = { x: 80, y: 120, w: 1120, h: 96, cy: 168 };
+  const PARALLEL_TW = { x: 180, y: 295, w: 920, h: 48, cy: 319 };
+  const CONNECTORS = [
+    { name: "A", x: 180, y: 216, w: 48, h: 79, cx: 204 },
+    { name: "B", x: 616, y: 216, w: 48, h: 79, cx: 640 },
+    { name: "C", x: 1052, y: 216, w: 48, h: 79, cx: 1076 },
+  ];
+  const APRON = { x: 200, y: 343, w: 880, h: 200 };
+  const TERMINAL = { x: 280, y: 550, w: 720, h: 120 };
+  const TOWER = { x: 1105, y: 560, r: 34 };
+
+  const GATES = [
+    { id: "G1", x: 340, y: 472, occupiedBy: null },
+    { id: "G2", x: 540, y: 472, occupiedBy: null },
+    { id: "G3", x: 740, y: 472, occupiedBy: null },
+    { id: "G4", x: 940, y: 472, occupiedBy: null },
+  ];
+
+  const AIRLINES = [
+    { code: "SK", color: "#0ea5e9", accent: "#e0f2fe" },
+    { code: "AF", color: "#ef4444", accent: "#fee2e2" },
+    { code: "BA", color: "#1d4ed8", accent: "#dbeafe" },
+    { code: "LH", color: "#f59e0b", accent: "#fef3c7" },
+    { code: "SQ", color: "#10b981", accent: "#d1fae5" },
+  ];
+
+  let paused = false;
+  let speedMult = 1;
+  let simTime = 0;
+  let lastFrame = performance.now();
+  let spawnTimer = 2;
+  let nextFlightNum = 104;
+  let servedCount = 0;
+  let score = 0;
+  let planes = [];
+  let selectedPlaneId = null;
+
+  function setToast(msg) {
+    statusToast.textContent = msg;
+  }
+
+  function updateHUD() {
+    statServed.textContent = String(servedCount);
+    statActive.textContent = String(planes.length);
+    statScore.textContent = String(score);
+  }
+
+  function makePlane() {
+    const airline = AIRLINES[Math.floor(Math.random() * AIRLINES.length)];
+    const id = `${airline.code}${nextFlightNum++}`;
+    return {
+      id,
+      color: airline.color,
+      accent: airline.accent,
+      x: W + 90,
+      y: RUNWAY.cy,
+      angle: Math.PI, // heading west (landing 27)
+      speed: 220,
+      state: "landing", // landing | waiting_gate | taxi_to_gate | servicing | ready_depart | taxi_to_runway | takeoff
+      targetGate: null,
+      waypoints: [],
+      serviceProgress: 0,
+      scale: 1.08,
+    };
+  }
+
+  function spawnArrival() {
+    if (planes.length >= 6) {
+      setToast("Airspace busy — clear parked flights first.");
+      return;
+    }
+    const someoneOnRunway = planes.some(
+      (p) =>
+        (p.state === "landing" || p.state === "takeoff") &&
+        p.x > RUNWAY.x - 40 &&
+        p.x < RUNWAY.x + RUNWAY.w + 100
+    );
+    if (someoneOnRunway) {
+      setToast("Runway occupied — hold arrival.");
+      return;
+    }
+    const p = makePlane();
+    planes.push(p);
+    setToast(`${p.id} on final approach for Runway 27.`);
+    updateHUD();
+  }
+
+  function assignGate(plane, gate) {
+    if (gate.occupiedBy && gate.occupiedBy !== plane.id) {
+      setToast(`${gate.id} is already occupied.`);
+      return;
+    }
+    gate.occupiedBy = plane.id;
+    plane.targetGate = gate;
+    plane.state = "taxi_to_gate";
+    plane.waypoints = [
+      { x: gate.x, y: PARALLEL_TW.cy },
+      { x: gate.x, y: gate.y },
+    ];
+    selectedPlaneId = null;
+    setToast(`${plane.id} cleared to taxi to ${gate.id}.`);
+  }
+
+  function clearForDeparture(plane) {
+    if (plane.targetGate) {
+      plane.targetGate.occupiedBy = null;
+      plane.targetGate = null;
+    }
+    plane.state = "taxi_to_runway";
+    plane.waypoints = [
+      { x: plane.x, y: PARALLEL_TW.cy },
+      { x: CONNECTORS[2].cx, y: PARALLEL_TW.cy },
+      { x: CONNECTORS[2].cx, y: RUNWAY.cy },
+    ];
+    selectedPlaneId = null;
+    setToast(`${plane.id} taxiing via Taxiway C to Runway 27.`);
+  }
+
+  function getSelectedPlane() {
+    return planes.find((p) => p.id === selectedPlaneId) || null;
+  }
+
+  function resetSim() {
+    planes = [];
+    selectedPlaneId = null;
+    servedCount = 0;
+    score = 0;
+    nextFlightNum = 104;
+    spawnTimer = 1.2;
+    GATES.forEach((g) => (g.occupiedBy = null));
+    setToast("Airport cleared. Click an arriving plane to route it to a Gate.");
+    updateHUD();
+    spawnArrival();
+  }
+
+  function angleDiff(a, b) {
+    let d = b - a;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  function update(dt) {
+    if (paused) return;
+    simTime += dt;
+
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      if (planes.length < 4) spawnArrival();
+      spawnTimer = 9 + Math.random() * 5;
+    }
+
+    for (let i = planes.length - 1; i >= 0; i--) {
+      const p = planes[i];
+
+      if (p.state === "landing") {
+        // Decelerate along runway 27, exit onto Taxiway B
+        const targetX = CONNECTORS[1].cx;
+        const dist = p.x - targetX;
+        p.speed = Math.max(70, Math.min(240, dist * 0.55 + 45));
+        p.x -= p.speed * dt;
+        p.scale = Math.max(1, 1 + Math.max(0, (p.x - RUNWAY.x - RUNWAY.w + 180) / 800));
+        if (p.x <= targetX) {
+          p.x = targetX;
+          p.state = "taxi_exit";
+          p.waypoints = [{ x: CONNECTORS[1].cx, y: PARALLEL_TW.cy }];
+        }
+      } else if (p.state === "taxi_exit") {
+        moveAlongWaypoints(p, dt, 65, () => {
+          p.state = "waiting_gate";
+          setToast(`${p.id} holding on Taxiway T. Select it and click a Gate (G1–G4).`);
+        });
+      } else if (p.state === "taxi_to_gate") {
+        moveAlongWaypoints(p, dt, 68, () => {
+          p.state = "servicing";
+          p.serviceProgress = 0;
+          p.angle = Math.PI / 2; // nose toward terminal
+          setToast(`${p.id} arrived at ${p.targetGate.id}. Servicing...`);
+        });
+      } else if (p.state === "servicing") {
+        p.serviceProgress += dt / 5.5;
+        if (p.serviceProgress >= 1) {
+          p.serviceProgress = 1;
+          p.state = "ready_depart";
+          score += 50;
+          setToast(`${p.id} ready for departure! Select it and click the Runway.`);
+          updateHUD();
+        }
+      } else if (p.state === "taxi_to_runway") {
+        moveAlongWaypoints(p, dt, 72, () => {
+          p.state = "takeoff";
+          p.angle = Math.PI;
+          p.speed = 60;
+          setToast(`${p.id} rolling for takeoff on Runway 27!`);
+        });
+      } else if (p.state === "takeoff") {
+        p.speed = Math.min(340, p.speed + 120 * dt);
+        p.x -= p.speed * dt;
+        if (p.x < RUNWAY.x + 280) {
+          p.scale = Math.min(1.25, 1 + (RUNWAY.x + 280 - p.x) / 900);
+        }
+        if (p.x < -120) {
+          planes.splice(i, 1);
+          servedCount += 1;
+          score += 100;
+          if (selectedPlaneId === p.id) selectedPlaneId = null;
+          updateHUD();
+        }
+      }
+    }
+  }
+
+  function moveAlongWaypoints(p, dt, speed, onDone) {
+    if (!p.waypoints.length) {
+      onDone();
+      return;
+    }
+    const wp = p.waypoints[0];
+    const dx = wp.x - p.x;
+    const dy = wp.y - p.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 4) {
+      p.x = wp.x;
+      p.y = wp.y;
+      p.waypoints.shift();
+      if (!p.waypoints.length) onDone();
+      return;
+    }
+    const targetAngle = Math.atan2(dy, dx);
+    p.angle += angleDiff(p.angle, targetAngle) * Math.min(1, dt * 8);
+    p.x += (dx / dist) * speed * dt;
+    p.y += (dy / dist) * speed * dt;
+  }
+
+  // ===== Drawing =====
+  function drawGrass() {
+    ctx.fillStyle = "#3b6e42";
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle mowing stripes
+    ctx.fillStyle = "rgba(255, 255, 255, 0.035)";
+    for (let x = 0; x < W; x += 64) {
+      ctx.fillRect(x, 0, 32, H);
+    }
+
+    // Perimeter fence line
+    ctx.strokeStyle = "rgba(226, 232, 240, 0.18)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 8]);
+    ctx.strokeRect(24, 24, W - 48, H - 48);
+    ctx.setLineDash([]);
+  }
+
+  function drawApronAndTaxiways() {
+    // Apron concrete slab
+    ctx.fillStyle = "#64748b";
+    roundRect(APRON.x, APRON.y, APRON.w, APRON.h, 16);
+    ctx.fill();
+    ctx.strokeStyle = "#475569";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Subtle concrete expansion grid
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1;
+    for (let x = APRON.x + 40; x < APRON.x + APRON.w; x += 40) {
+      ctx.beginPath();
+      ctx.moveTo(x, APRON.y);
+      ctx.lineTo(x, APRON.y + APRON.h);
+      ctx.stroke();
+    }
+
+    // Parallel taxiway asphalt
+    ctx.fillStyle = "#334155";
+    roundRect(PARALLEL_TW.x - 16, PARALLEL_TW.y, PARALLEL_TW.w + 32, PARALLEL_TW.h, 10);
+    ctx.fill();
+
+    // Connectors A, B, C
+    CONNECTORS.forEach((c) => {
+      ctx.fillStyle = "#334155";
+      ctx.fillRect(c.x, c.y, c.w, c.h);
+
+      // Yellow centerline
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(c.cx, c.y + 4);
+      ctx.lineTo(c.cx, PARALLEL_TW.cy);
+      ctx.stroke();
+
+      // Hold-short double yellow lines near runway
+      const hy = c.y + 12;
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(c.x + 6, hy);
+      ctx.lineTo(c.x + c.w - 6, hy);
+      ctx.stroke();
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(c.x + 6, hy - 5);
+      ctx.lineTo(c.x + c.w - 6, hy - 5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Taxiway sign badge
+      ctx.fillStyle = "#facc15";
+      roundRect(c.x - 24, c.y + 24, 20, 20, 4);
+      ctx.fill();
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "bold 12px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(c.name, c.x - 14, c.y + 34);
+    });
+
+    // Parallel taxiway centerline
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(PARALLEL_TW.x + 24, PARALLEL_TW.cy);
+    ctx.lineTo(PARALLEL_TW.x + PARALLEL_TW.w - 24, PARALLEL_TW.cy);
+    ctx.stroke();
+
+    // Taxiway T label
+    ctx.fillStyle = "#0f172a";
+    roundRect(142, PARALLEL_TW.cy - 11, 22, 22, 4);
+    ctx.fill();
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 12px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("T", 153, PARALLEL_TW.cy);
+  }
+
+  function drawRunway() {
+    const sel = getSelectedPlane();
+    const highlight = sel && sel.state === "ready_depart";
+
+    // Runway shoulder
+    ctx.fillStyle = "#475569";
+    roundRect(RUNWAY.x - 12, RUNWAY.y - 8, RUNWAY.w + 24, RUNWAY.h + 16, 10);
+    ctx.fill();
+
+    // Asphalt surface
+    ctx.fillStyle = "#1e293b";
+    roundRect(RUNWAY.x, RUNWAY.y, RUNWAY.w, RUNWAY.h, 6);
+    ctx.fill();
+
+    if (highlight) {
+      ctx.strokeStyle = `rgba(74, 222, 128, ${0.65 + 0.35 * Math.sin(simTime * 7)})`;
+      ctx.lineWidth = 4;
+      roundRect(RUNWAY.x, RUNWAY.y, RUNWAY.w, RUNWAY.h, 6);
+      ctx.stroke();
+    }
+
+    // White edge lines
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(RUNWAY.x + 12, RUNWAY.y + 7);
+    ctx.lineTo(RUNWAY.x + RUNWAY.w - 12, RUNWAY.y + 7);
+    ctx.moveTo(RUNWAY.x + 12, RUNWAY.y + RUNWAY.h - 7);
+    ctx.lineTo(RUNWAY.x + RUNWAY.w - 12, RUNWAY.y + RUNWAY.h - 7);
+    ctx.stroke();
+
+    // Centerline dashes
+    ctx.strokeStyle = "#f8fafc";
+    ctx.lineWidth = 4;
+    ctx.setLineDash([28, 22]);
+    ctx.beginPath();
+    ctx.moveTo(RUNWAY.x + 108, RUNWAY.cy);
+    ctx.lineTo(RUNWAY.x + RUNWAY.w - 108, RUNWAY.cy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Threshold piano keys (both ends)
+    ctx.fillStyle = "#f8fafc";
+    for (let i = 0; i < 6; i++) {
+      const y = RUNWAY.y + 15 + i * 12;
+      ctx.fillRect(RUNWAY.x + 16, y, 28, 6);
+      ctx.fillRect(RUNWAY.x + RUNWAY.w - 44, y, 28, 6);
+    }
+
+    // Aiming points
+    ctx.fillRect(RUNWAY.x + 170, RUNWAY.y + 20, 44, 12);
+    ctx.fillRect(RUNWAY.x + 170, RUNWAY.y + RUNWAY.h - 32, 44, 12);
+    ctx.fillRect(RUNWAY.x + RUNWAY.w - 214, RUNWAY.y + 20, 44, 12);
+    ctx.fillRect(RUNWAY.x + RUNWAY.w - 214, RUNWAY.y + RUNWAY.h - 32, 44, 12);
+
+    // Runway numbers 09 / 27
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 24px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.save();
+    ctx.translate(RUNWAY.x + 76, RUNWAY.cy);
+    ctx.rotate(Math.PI / 2);
+    ctx.fillText("09", 0, 0);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(RUNWAY.x + RUNWAY.w - 76, RUNWAY.cy);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText("27", 0, 0);
+    ctx.restore();
+
+    // Animated runway edge lights
+    const pulse = 0.65 + 0.35 * Math.sin(simTime * 4);
+    for (let x = RUNWAY.x + 24; x <= RUNWAY.x + RUNWAY.w - 24; x += 64) {
+      ctx.fillStyle = `rgba(254, 249, 195, ${pulse})`;
+      ctx.beginPath();
+      ctx.arc(x, RUNWAY.y - 4, 2.5, 0, Math.PI * 2);
+      ctx.arc(x, RUNWAY.y + RUNWAY.h + 4, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawGates() {
+    const sel = getSelectedPlane();
+    const canAssign = sel && (sel.state === "waiting_gate" || sel.state === "taxi_exit");
+
+    GATES.forEach((g) => {
+      // Yellow taxi-in guideline
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.75)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(g.x, PARALLEL_TW.cy);
+      ctx.lineTo(g.x, g.y + 18);
+      ctx.stroke();
+
+      // Stand box
+      const isAvail = !g.occupiedBy;
+      const highlight = canAssign && isAvail;
+      ctx.fillStyle = highlight
+        ? `rgba(56, 189, 248, ${0.22 + 0.12 * Math.sin(simTime * 7)})`
+        : "rgba(15, 23, 42, 0.18)";
+      roundRect(g.x - 42, g.y - 44, 84, 92, 10);
+      ctx.fill();
+
+      ctx.strokeStyle = highlight
+        ? "#38bdf8"
+        : isAvail
+        ? "rgba(241, 245, 249, 0.35)"
+        : "rgba(248, 113, 113, 0.65)";
+      ctx.lineWidth = highlight ? 3 : 1.5;
+      ctx.stroke();
+
+      // Jetbridge connecting terminal to gate
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(g.x - 9, g.y + 34, 18, 46);
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillRect(g.x - 12, g.y + 30, 24, 8);
+
+      // Gate label pill
+      ctx.fillStyle = "#0f172a";
+      roundRect(g.x - 20, g.y - 60, 40, 20, 6);
+      ctx.fill();
+      ctx.fillStyle = highlight ? "#7dd3fc" : "#e2e8f0";
+      ctx.font = "bold 12px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(g.id, g.x, g.y - 50);
+    });
+  }
+
+  function drawTerminalAndTower() {
+    // Terminal drop shadow
+    ctx.fillStyle = "rgba(15, 23, 42, 0.28)";
+    roundRect(TERMINAL.x + 8, TERMINAL.y + 10, TERMINAL.w, TERMINAL.h, 14);
+    ctx.fill();
+
+    // Terminal building roof
+    const grad = ctx.createLinearGradient(0, TERMINAL.y, 0, TERMINAL.y + TERMINAL.h);
+    grad.addColorStop(0, "#e2e8f0");
+    grad.addColorStop(1, "#cbd5e1");
+    ctx.fillStyle = grad;
+    roundRect(TERMINAL.x, TERMINAL.y, TERMINAL.w, TERMINAL.h, 14);
+    ctx.fill();
+
+    // Glass facade band facing apron
+    ctx.fillStyle = "#0284c7";
+    ctx.fillRect(TERMINAL.x + 22, TERMINAL.y + 6, TERMINAL.w - 44, 12);
+
+    // Skylight panels
+    ctx.fillStyle = "#38bdf8";
+    ctx.globalAlpha = 0.28;
+    for (let x = TERMINAL.x + 48; x < TERMINAL.x + TERMINAL.w - 60; x += 88) {
+      roundRect(x, TERMINAL.y + 34, 56, 52, 6);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Terminal sign
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "bold 18px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("TERMINAL 1", TERMINAL.x + TERMINAL.w / 2, TERMINAL.y + TERMINAL.h / 2 + 2);
+
+    // Control tower shadow
+    ctx.fillStyle = "rgba(15, 23, 42, 0.3)";
+    ctx.beginPath();
+    ctx.arc(TOWER.x + 6, TOWER.y + 8, TOWER.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Control tower body
+    ctx.fillStyle = "#e2e8f0";
+    ctx.beginPath();
+    ctx.arc(TOWER.x, TOWER.y, TOWER.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // Inner glass cap
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.arc(TOWER.x, TOWER.y, TOWER.r - 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotating radar sweep
+    ctx.save();
+    ctx.translate(TOWER.x, TOWER.y);
+    ctx.rotate(simTime * 2.2);
+    ctx.strokeStyle = "#4ade80";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(18, 0);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.fillStyle = "#f1f5f9";
+    ctx.font = "bold 11px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("TWR", TOWER.x, TOWER.y + TOWER.r + 14);
+  }
+
+  function drawPlane(p) {
+    const isSel = p.id === selectedPlaneId;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+
+    // Selection ring or attention ring
+    if (isSel) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (p.state === "waiting_gate" || p.state === "ready_depart") {
+      ctx.strokeStyle =
+        p.state === "ready_depart"
+          ? `rgba(74, 222, 128, ${0.45 + 0.45 * Math.sin(simTime * 6)})`
+          : `rgba(250, 204, 21, ${0.45 + 0.45 * Math.sin(simTime * 6)})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Service progress arc
+    if (p.state === "servicing") {
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#4ade80";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p.serviceProgress);
+      ctx.stroke();
+    }
+
+    ctx.rotate(p.angle);
+    ctx.scale(p.scale, p.scale);
+
+    // Shadow
+    ctx.fillStyle = "rgba(15, 23, 42, 0.32)";
+    ctx.beginPath();
+    ctx.ellipse(2, 6, 20, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Wings
+    ctx.fillStyle = "#f8fafc";
+    ctx.beginPath();
+    ctx.moveTo(4, 0);
+    ctx.lineTo(-8, -22);
+    ctx.lineTo(-14, -22);
+    ctx.lineTo(-6, 0);
+    ctx.lineTo(-14, 22);
+    ctx.lineTo(-8, 22);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tailplane
+    ctx.beginPath();
+    ctx.moveTo(-16, 0);
+    ctx.lineTo(-22, -9);
+    ctx.lineTo(-25, -9);
+    ctx.lineTo(-21, 0);
+    ctx.lineTo(-25, 9);
+    ctx.lineTo(-22, 9);
+    ctx.closePath();
+    ctx.fill();
+
+    // Fuselage
+    ctx.fillStyle = "#f8fafc";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 22, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Airline nose/tail stripe
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.ellipse(-15, 0, 5, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(-10, -2, 18, 4);
+
+    // Cockpit windshield
+    ctx.fillStyle = "#0f172a";
+    ctx.beginPath();
+    ctx.ellipse(13, 0, 3.5, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    // Flight callsign tag
+    ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+    roundRect(p.x - 24, p.y - 42, 48, 16, 4);
+    ctx.fill();
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 10.5px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(p.id, p.x, p.y - 34);
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  function render() {
+    drawGrass();
+    drawApronAndTaxiways();
+    drawRunway();
+    drawGates();
+    drawTerminalAndTower();
+    planes.forEach(drawPlane);
+  }
+
+  function loop(now) {
+    const rawDt = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
+    update(rawDt * speedMult);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // ===== Interaction =====
+  canvas.addEventListener("click", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * W;
+    const y = ((e.clientY - rect.top) / rect.height) * H;
+
+    // 1. Did player click a plane?
+    const clickedPlane = planes.find((p) => Math.hypot(p.x - x, p.y - y) < 30);
+    if (clickedPlane) {
+      selectedPlaneId = clickedPlane.id;
+      if (clickedPlane.state === "waiting_gate") {
+        setToast(`${clickedPlane.id} selected — click a glowing Gate (G1–G4).`);
+      } else if (clickedPlane.state === "ready_depart") {
+        setToast(`${clickedPlane.id} selected — click the Runway to clear for takeoff.`);
+      } else {
+        setToast(`${clickedPlane.id} (${clickedPlane.state.replace(/_/g, " ")})`);
+      }
+      return;
+    }
+
+    const sel = getSelectedPlane();
+    if (!sel) return;
+
+    // 2. If waiting for gate, check click on a Gate
+    if (sel.state === "waiting_gate" || sel.state === "taxi_exit") {
+      const gate = GATES.find(
+        (g) => Math.abs(x - g.x) <= 44 && y >= g.y - 48 && y <= g.y + 52
+      );
+      if (gate) {
+        assignGate(sel, gate);
+        return;
+      }
+    }
+
+    // 3. If ready to depart, check click on Runway
+    if (sel.state === "ready_depart") {
+      if (
+        x >= RUNWAY.x &&
+        x <= RUNWAY.x + RUNWAY.w &&
+        y >= RUNWAY.y - 12 &&
+        y <= RUNWAY.y + RUNWAY.h + 12
+      ) {
+        clearForDeparture(sel);
+        return;
+      }
+    }
+
+    selectedPlaneId = null;
+  });
+
+  btnPlay.addEventListener("click", () => {
+    paused = !paused;
+    btnPlay.textContent = paused ? "Resume" : "Pause";
+    setToast(paused ? "Simulation paused." : "Simulation resumed.");
+  });
+
+  btnSpeed.addEventListener("click", () => {
+    speedMult = speedMult === 1 ? 2 : 1;
+    btnSpeed.textContent = `${speedMult}x`;
+  });
+
+  btnSpawn.addEventListener("click", spawnArrival);
+  btnReset.addEventListener("click", resetSim);
+
+  // Boot
+  resetSim();
+  requestAnimationFrame(loop);
+})();

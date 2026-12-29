@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkyGrid — 2D Airport Ground Control</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hud">
+      <div class="brand">
+        <span class="brand-badge">ATC</span>
+        <div>
+          <h1>SkyGrid</h1>
+          <p class="subtitle">Airport Ground Simulation</p>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat-pill">
+          <span class="stat-label">Flights</span>
+          <span class="stat-value" id="stat-served">0</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Active</span>
+          <span class="stat-value" id="stat-active">0</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Score</span>
+          <span class="stat-value" id="stat-score">0</span>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="btn-play" class="btn btn-primary" title="Pause or Resume">Pause</button>
+        <button id="btn-speed" class="btn" title="Toggle simulation speed">1x</button>
+        <button id="btn-spawn" class="btn" title="Call in a new arrival">+ Arrival</button>
+        <button id="btn-reset" class="btn" title="Reset simulation">Reset</button>
+      </div>
+    </header>
+
+    <main class="stage">
+      <canvas id="airportCanvas" width="1280" height="720"></canvas>
+      <div class="toast" id="status-toast">Click an arriving plane, then click a highlighted Gate (G1–G4) or the Runway.</div>
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
