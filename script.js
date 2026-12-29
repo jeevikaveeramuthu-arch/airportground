@@ -255,7 +255,50 @@
     return d;
   }
 
+  // Static airport obstacles (terminal, tower, barriers, parked staging vehicles)
+  const OBSTACLES = [
+    { kind: "terminal", x: TERMINAL.x, y: TERMINAL.y, w: TERMINAL.w, h: TERMINAL.h },
+    { kind: "tower", x: TOWER.x - TOWER.r, y: TOWER.y - TOWER.r, w: TOWER.r * 2, h: TOWER.r * 2 },
+    // Orange/white safety barriers on apron corners
+    { kind: "barrier", x: 210, y: 348, w: 66, h: 12 },
+    { kind: "barrier", x: 1004, y: 348, w: 66, h: 12 },
+    { kind: "barrier", x: 210, y: 506, w: 40, h: 10 },
+    // Parked staging pad vehicles (bottom-left)
+    { kind: "parked", x: 152, y: 570, w: 24, h: 12 },
+    { kind: "parked", x: 152, y: 594, w: 24, h: 12 },
+    { kind: "parked", x: 198, y: 570, w: 24, h: 12 },
+  ];
+
+  let collisionFlash = 0; // seconds remaining for red warning tint
+  let collisionCooldown = 0; // prevents spamming score penalty every frame
+
+  function circleHitsRect(cx, cy, r, rect) {
+    const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.w));
+    const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.h));
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+    return dx * dx + dy * dy < r * r;
+  }
+
+  function applyCollisionPenalty(unitId, reason) {
+    if (collisionCooldown > 0) return;
+    collisionCooldown = 0.8;
+    collisionFlash = 0.35;
+    score = Math.max(0, score - 10);
+    setToast(`⚠ Collision! ${unitId} hit ${reason} (-10 score).`);
+    updateHUD();
+  }
+
+  function hitsAnyObstacle(x, y, radius) {
+    for (const o of OBSTACLES) {
+      if (circleHitsRect(x, y, radius, o)) return o.kind;
+    }
+    return null;
+  }
+
   function updatePlayerAircraft(dt) {
+    const prevX = playerAircraft.x;
+    const prevY = playerAircraft.y;
     const controlled = activeUnitId === playerAircraft.id;
     const forward = controlled && (keys["arrowup"] || keys["w"]);
     const backward = controlled && (keys["arrowdown"] || keys["s"]);
@@ -324,10 +367,24 @@
       playerAircraft.y = maxY;
       playerAircraft.speed = 0;
     }
+    // Check collisions with static airport obstacles & service vehicles
+    const obsHit = hitsAnyObstacle(playerAircraft.x, playerAircraft.y, 18);
+    const vehHit = serviceVehicles.find(
+      (v) => Math.hypot(playerAircraft.x - v.x, playerAircraft.y - v.y) < 30
+    );
+    if (obsHit || vehHit) {
+      playerAircraft.x = prevX;
+      playerAircraft.y = prevY;
+      playerAircraft.speed = 0;
+      playerAircraft.target = null;
+      applyCollisionPenalty(playerAircraft.id, obsHit ? `the ${obsHit}` : vehHit.id);
+    }
   }
 
   function updateServiceVehicles(dt) {
     serviceVehicles.forEach((v) => {
+      const prevX = v.x;
+      const prevY = v.y;
       const controlled = activeUnitId === v.id;
       const forward = controlled && (keys["arrowup"] || keys["w"]);
       const backward = controlled && (keys["arrowdown"] || keys["s"]);
@@ -354,12 +411,30 @@
       // Clamp to playable airfield area
       v.x = Math.max(40, Math.min(W - 40, v.x));
       v.y = Math.max(40, Math.min(H - 40, v.y));
+
+      // Check collisions with obstacles, other vehicle, and player aircraft
+      const obsHit = hitsAnyObstacle(v.x, v.y, 14);
+      const otherVeh = serviceVehicles.find(
+        (o) => o.id !== v.id && Math.hypot(v.x - o.x, v.y - o.y) < 26
+      );
+      const hitPlane = Math.hypot(v.x - playerAircraft.x, v.y - playerAircraft.y) < 30;
+      if (obsHit || otherVeh || hitPlane) {
+        v.x = prevX;
+        v.y = prevY;
+        v.speed = 0;
+        applyCollisionPenalty(
+          v.id,
+          obsHit ? `the ${obsHit}` : otherVeh ? otherVeh.id : playerAircraft.id
+        );
+      }
     });
   }
 
   function update(dt) {
     if (paused) return;
     simTime += dt;
+    if (collisionFlash > 0) collisionFlash = Math.max(0, collisionFlash - dt);
+    if (collisionCooldown > 0) collisionCooldown = Math.max(0, collisionCooldown - dt);
     updatePlayerAircraft(dt);
     updateServiceVehicles(dt);
 
@@ -1100,6 +1175,25 @@
     ctx.restore();
   }
 
+  function drawObstacles() {
+    OBSTACLES.forEach((o) => {
+      if (o.kind !== "barrier") return;
+      ctx.save();
+      ctx.fillStyle = "#f97316";
+      roundRect(o.x, o.y, o.w, o.h, 3);
+      ctx.fill();
+      ctx.fillStyle = "#f8fafc";
+      for (let sx = o.x + 8; sx < o.x + o.w - 6; sx += 16) {
+        ctx.fillRect(sx, o.y + 1, 6, o.h - 2);
+      }
+      ctx.strokeStyle = "#0f172a";
+      ctx.lineWidth = 1;
+      roundRect(o.x, o.y, o.w, o.h, 3);
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
   function render() {
     drawGrass();
     drawServiceRoads();
@@ -1107,10 +1201,20 @@
     drawRunway();
     drawGates();
     drawDestinationMarkers();
+    drawObstacles();
     drawTerminalAndTower();
     serviceVehicles.forEach(drawControllableVehicle);
     planes.forEach(drawPlane);
     drawPlane(playerAircraft);
+
+    // Subtle red border flash on collision
+    if (collisionFlash > 0) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(239, 68, 68, ${collisionFlash * 2.2})`;
+      ctx.lineWidth = 12;
+      ctx.strokeRect(6, 6, W - 12, H - 12);
+      ctx.restore();
+    }
   }
 
   function loop(now) {
