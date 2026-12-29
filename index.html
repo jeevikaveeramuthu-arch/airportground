@@ -58,6 +58,20 @@
         </div>
       </aside>
       <div class="toast" id="status-toast">Click an arriving plane, then click a highlighted Gate (G1–G4) or the Runway.</div>
+      <div class="overlay hidden" id="end-overlay" role="dialog" aria-modal="true">
+        <div class="overlay-card" id="end-card">
+          <h2 id="end-title">MISSION COMPLETE!</h2>
+          <p class="overlay-sub" id="end-subtitle">Both Level 1 objectives completed in time.</p>
+          <div class="overlay-stats">
+            <div><span>Score</span><strong id="end-score">0</strong></div>
+            <div><span>Time Left</span><strong id="end-time">00:00</strong></div>
+            <div><span>Objectives</span><strong id="end-obj">0/2</strong></div>
+          </div>
+          <div class="overlay-actions">
+            <button id="btn-end-action" class="btn btn-primary">Continue</button>
+          </div>
+        </div>
+      </div>
     </main>
   </div>
 

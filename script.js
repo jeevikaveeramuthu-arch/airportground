@@ -8,6 +8,14 @@
   const statScore = document.getElementById("stat-score");
   const step1El = document.getElementById("step-1");
   const step2El = document.getElementById("step-2");
+  const endOverlay = document.getElementById("end-overlay");
+  const endCard = document.getElementById("end-card");
+  const endTitle = document.getElementById("end-title");
+  const endSubtitle = document.getElementById("end-subtitle");
+  const endScore = document.getElementById("end-score");
+  const endTime = document.getElementById("end-time");
+  const endObj = document.getElementById("end-obj");
+  const btnEndAction = document.getElementById("btn-end-action");
   const btnPlay = document.getElementById("btn-play");
   const btnSpeed = document.getElementById("btn-speed");
   const btnSpawn = document.getElementById("btn-spawn");
@@ -154,7 +162,10 @@
     statusToast.textContent = msg;
   }
 
+  const LEVEL_TIME_LIMIT = 90; // seconds for Level 1 countdown
   let currentLevel = 1;
+  let timeLeft = LEVEL_TIME_LIMIT;
+  let gameState = "playing"; // "playing" | "win" | "lose"
   let objAircraftDone = false;
   let objFuelDone = false;
   let objBagDone = false;
@@ -168,10 +179,27 @@
     return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
   }
 
+  function showEndScreen(state) {
+    gameState = state;
+    paused = true;
+    const doneCount = (objAircraftDone ? 1 : 0) + (objServiceDone ? 1 : 0);
+    endOverlay.classList.remove("hidden");
+    endCard.classList.toggle("lose", state === "lose");
+    endTitle.textContent = state === "win" ? "LEVEL 1 COMPLETE!" : "TIME'S UP — TRY AGAIN";
+    endSubtitle.textContent =
+      state === "win"
+        ? "Both Level 1 objectives completed before the timer expired."
+        : "Complete both objectives before the countdown reaches 00:00.";
+    endScore.textContent = String(score);
+    endTime.textContent = formatTime(timeLeft);
+    endObj.textContent = `${doneCount}/2`;
+    btnEndAction.textContent = state === "win" ? "Continue" : "Restart";
+  }
+
   function updateHUD() {
     const doneCount = (objAircraftDone ? 1 : 0) + (objServiceDone ? 1 : 0);
     if (statLevel) statLevel.textContent = String(currentLevel);
-    if (statTimer) statTimer.textContent = formatTime(simTime);
+    if (statTimer) statTimer.textContent = formatTime(timeLeft);
     if (statObjectives) statObjectives.textContent = `${doneCount}/2`;
     if (statScore) statScore.textContent = String(score);
     if (step1El) step1El.classList.toggle("done", objAircraftDone);
@@ -216,6 +244,11 @@
       score += 100;
       setToast("Objective 2 complete! Service vehicle reached the Service Area (+100 bonus).");
       updateHUD();
+    }
+
+    if (objAircraftDone && objServiceDone && gameState === "playing") {
+      updateHUD();
+      showEndScreen("win");
     }
   }
 
@@ -300,6 +333,11 @@
     servedCount = 0;
     score = 0;
     currentLevel = 1;
+    timeLeft = LEVEL_TIME_LIMIT;
+    gameState = "playing";
+    paused = false;
+    btnPlay.textContent = "Pause";
+    if (endOverlay) endOverlay.classList.add("hidden");
     simTime = 0;
     lastTimerSec = -1;
     objAircraftDone = false;
@@ -500,15 +538,22 @@
   }
 
   function update(dt) {
-    if (paused) return;
+    if (paused || gameState !== "playing") return;
     simTime += dt;
+    timeLeft = Math.max(0, timeLeft - dt);
     if (collisionFlash > 0) collisionFlash = Math.max(0, collisionFlash - dt);
     if (collisionCooldown > 0) collisionCooldown = Math.max(0, collisionCooldown - dt);
     updatePlayerAircraft(dt);
     updateServiceVehicles(dt);
     checkObjectives();
 
-    const sec = Math.floor(simTime);
+    if (timeLeft <= 0 && gameState === "playing") {
+      updateHUD();
+      showEndScreen("lose");
+      return;
+    }
+
+    const sec = Math.ceil(timeLeft);
     if (sec !== lastTimerSec) {
       lastTimerSec = sec;
       updateHUD();
@@ -1291,37 +1336,6 @@
       ctx.strokeRect(6, 6, W - 12, H - 12);
       ctx.restore();
     }
-
-    // Completion banner when all objectives are done
-    if (objAircraftDone && objServiceDone) {
-      ctx.save();
-      ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
-      roundRect(W / 2 - 210, H / 2 - 74, 420, 148, 16);
-      ctx.fill();
-      ctx.strokeStyle = "#4ade80";
-      ctx.lineWidth = 3;
-      roundRect(W / 2 - 210, H / 2 - 74, 420, 148, 16);
-      ctx.stroke();
-
-      ctx.fillStyle = "#4ade80";
-      ctx.font = "bold 24px Segoe UI, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("MISSION COMPLETE!", W / 2, H / 2 - 30);
-
-      ctx.fillStyle = "#f1f5f9";
-      ctx.font = "600 15px Segoe UI, sans-serif";
-      ctx.fillText(
-        `Level ${currentLevel}  •  Score: ${score}  •  Time: ${formatTime(simTime)}`,
-        W / 2,
-        H / 2 + 8
-      );
-
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "500 13px Segoe UI, sans-serif";
-      ctx.fillText("Click Reset to play again", W / 2, H / 2 + 40);
-      ctx.restore();
-    }
   }
 
   function loop(now) {
@@ -1410,6 +1424,9 @@
 
   btnSpawn.addEventListener("click", spawnArrival);
   btnReset.addEventListener("click", resetSim);
+  if (btnEndAction) {
+    btnEndAction.addEventListener("click", resetSim);
+  }
 
   // Boot
   resetSim();
