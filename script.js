@@ -422,6 +422,52 @@
     if (step2El) step2El.innerHTML = cfg.step2;
   }
 
+  // Predictable moving ground vehicles acting as dynamic obstacles
+  const dynamicObstacles = [
+    {
+      id: "PATROL-1",
+      color: "#ef4444",
+      x: 340,
+      y: 368,
+      minX: 290,
+      maxX: 990,
+      vx: 72,
+      angle: 0,
+      warn: false,
+    },
+    {
+      id: "PATROL-2",
+      color: "#a855f7",
+      x: 920,
+      y: 526,
+      minX: 250,
+      maxX: 960,
+      vx: -62,
+      angle: Math.PI,
+      warn: false,
+    },
+  ];
+
+  function updateDynamicObstacles(dt) {
+    const activeUnit =
+      activeUnitId === playerAircraft.id
+        ? playerAircraft
+        : serviceVehicles.find((v) => v.id === activeUnitId) || playerAircraft;
+
+    dynamicObstacles.forEach((d) => {
+      d.x += d.vx * dt;
+      if (d.x <= d.minX) {
+        d.x = d.minX;
+        d.vx = Math.abs(d.vx);
+      } else if (d.x >= d.maxX) {
+        d.x = d.maxX;
+        d.vx = -Math.abs(d.vx);
+      }
+      d.angle = d.vx >= 0 ? 0 : Math.PI;
+      d.warn = Math.hypot(activeUnit.x - d.x, activeUnit.y - d.y) < 95;
+    });
+  }
+
   let collisionFlash = 0; // seconds remaining for red warning tint
   let collisionCooldown = 0; // prevents spamming score penalty every frame
 
@@ -520,17 +566,23 @@
       playerAircraft.y = maxY;
       playerAircraft.speed = 0;
     }
-    // Check collisions with static airport obstacles & service vehicles
+    // Check collisions with static airport obstacles, service vehicles & dynamic patrol vehicles
     const obsHit = hitsAnyObstacle(playerAircraft.x, playerAircraft.y, 18);
     const vehHit = serviceVehicles.find(
       (v) => Math.hypot(playerAircraft.x - v.x, playerAircraft.y - v.y) < 30
     );
-    if (obsHit || vehHit) {
+    const dynHit = dynamicObstacles.find(
+      (d) => Math.hypot(playerAircraft.x - d.x, playerAircraft.y - d.y) < 30
+    );
+    if (obsHit || vehHit || dynHit) {
       playerAircraft.x = prevX;
       playerAircraft.y = prevY;
       playerAircraft.speed = 0;
       playerAircraft.target = null;
-      applyCollisionPenalty(playerAircraft.id, obsHit ? `the ${obsHit}` : vehHit.id);
+      applyCollisionPenalty(
+        playerAircraft.id,
+        obsHit ? `the ${obsHit}` : vehHit ? vehHit.id : dynHit.id
+      );
     }
   }
 
@@ -565,19 +617,22 @@
       v.x = Math.max(40, Math.min(W - 40, v.x));
       v.y = Math.max(40, Math.min(H - 40, v.y));
 
-      // Check collisions with obstacles, other vehicle, and player aircraft
+      // Check collisions with obstacles, other vehicle, player aircraft & dynamic patrol vehicles
       const obsHit = hitsAnyObstacle(v.x, v.y, 14);
       const otherVeh = serviceVehicles.find(
         (o) => o.id !== v.id && Math.hypot(v.x - o.x, v.y - o.y) < 26
       );
       const hitPlane = Math.hypot(v.x - playerAircraft.x, v.y - playerAircraft.y) < 30;
-      if (obsHit || otherVeh || hitPlane) {
+      const dynHit = dynamicObstacles.find(
+        (d) => Math.hypot(v.x - d.x, v.y - d.y) < 26
+      );
+      if (obsHit || otherVeh || hitPlane || dynHit) {
         v.x = prevX;
         v.y = prevY;
         v.speed = 0;
         applyCollisionPenalty(
           v.id,
-          obsHit ? `the ${obsHit}` : otherVeh ? otherVeh.id : playerAircraft.id
+          obsHit ? `the ${obsHit}` : otherVeh ? otherVeh.id : dynHit ? dynHit.id : playerAircraft.id
         );
       }
     });
@@ -589,6 +644,7 @@
     timeLeft = Math.max(0, timeLeft - dt);
     if (collisionFlash > 0) collisionFlash = Math.max(0, collisionFlash - dt);
     if (collisionCooldown > 0) collisionCooldown = Math.max(0, collisionCooldown - dt);
+    updateDynamicObstacles(dt);
     updatePlayerAircraft(dt);
     updateServiceVehicles(dt);
     checkObjectives();
@@ -1361,6 +1417,54 @@
     });
   }
 
+  function drawDynamicObstacles() {
+    dynamicObstacles.forEach((d) => {
+      ctx.save();
+      ctx.translate(d.x, d.y);
+
+      // Visual warning ring when active unit's path is close / blocked
+      if (d.warn) {
+        const pulse = 0.55 + 0.45 * Math.sin(simTime * 10);
+        ctx.strokeStyle = `rgba(239, 68, 68, ${pulse})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.35)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 20, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.rotate(d.angle);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+      ctx.fillRect(-13, -5, 26, 12);
+      ctx.fillStyle = d.color;
+      roundRect(-13, -6, 26, 12, 3);
+      ctx.fill();
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(-3, -2, 6, 4); // roof beacon
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(7, -4, 4, 8);
+      ctx.restore();
+
+      if (d.warn) {
+        ctx.fillStyle = "#ef4444";
+        roundRect(d.x - 32, d.y - 34, 64, 15, 4);
+        ctx.fill();
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 9.5px Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("⚠ BLOCKED", d.x, d.y - 26.5);
+      }
+    });
+  }
+
   function render() {
     drawGrass();
     drawServiceRoads();
@@ -1369,6 +1473,7 @@
     drawGates();
     drawDestinationMarkers();
     drawObstacles();
+    drawDynamicObstacles();
     drawTerminalAndTower();
     serviceVehicles.forEach(drawControllableVehicle);
     planes.forEach(drawPlane);
